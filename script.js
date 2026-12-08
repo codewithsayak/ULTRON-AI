@@ -11,6 +11,7 @@ const now  = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: 
 
 /* ---------------- model registry ---------------- */
 const MODELS = [
+  { id: 'llamafile',  name: 'LLAMAFILE',  provider: 'LOCAL',    desc: 'Your local llamafile core', status: 'on',  ctx: 'LIVE', speed: 1, local: true },
   { id: 'ultron-x1',  name: 'ULTRON-X1',  provider: 'IN-HOUSE', desc: 'Flagship reasoning core', status: 'on',  ctx: '128K', speed: 1.0 },
   { id: 'nova-7',     name: 'NOVA-7',     provider: 'OPEN',     desc: 'Multimodal synthesis',   status: 'on',  ctx: '256K', speed: 1.2 },
   { id: 'quasar',     name: 'QUASAR',     provider: 'IN-HOUSE', desc: 'Low-latency inference',  status: 'idle', ctx: '64K',  speed: 0.8 },
@@ -21,13 +22,23 @@ const MODELS = [
 
 /* ---------------- state ---------------- */
 const state = {
-  model: MODELS[0],
+  model: MODELS[1],      // default: ULTRON-X1 (simulated) — auto-links llamafile if detected
   sessions: {},          // id -> {id, name, time, msgs:[{role,text,ts}]}
   current: null,
   tokens: 0,
   streaming: false,
   booted: false,
 };
+
+/* ---------------- local llamafile core ---------------- */
+const LOCAL = {
+  endpoint: 'http://localhost:8080/v1',   // llamafile OpenAI-compatible server
+  model: 'LLaMA_CPP',                     // auto-filled from /v1/models on link
+  sim: false,                             // simulation mode = never call the API
+  linked: false,
+  system: 'You are ULTRON, a helpful AI assistant running locally via llamafile. Be concise, accurate and friendly.',
+};
+let userPickedModel = false;
 
 const chat    = $('#chat');
 const input   = $('#input');
@@ -143,6 +154,8 @@ function addUser(text) {
 
 /* streaming bot reply */
 function streamReply(text) {
+  /* live mode: stream from the local llamafile core */
+  if (state.model.local && !LOCAL.sim) { streamLive(); return; }
   state.streaming = true;
   updateSendState();
 
@@ -306,6 +319,158 @@ I can go deeper on this — ask for code, an explanation, a checklist, or a diag
 }
 
 /* ============================================================
+   LOCAL CORE  (llamafile · OpenAI-compatible API)
+   ============================================================ */
+function setLinkStatus(text, cls) {
+  const el = $('#linkStatus');
+  el.textContent = text;
+  el.className = 'link-status' + (cls ? ' ' + cls : '');
+}
+function setCoreState(text) { $('#coreState').textContent = text; }
+
+function buildContext() {
+  const s = state.sessions[state.current];
+  const out = [{ role: 'system', content: LOCAL.system }];
+  s.msgs
+    .filter(m => m.role === 'user' || m.role === 'bot')
+    .slice(-10)
+    .forEach(m => out.push({ role: m.role, content: m.text }));
+  return out;
+}
+
+function coreErrorHtml(err) {
+  return `<div class="err-box"><b>⚠ LOCAL CORE UNREACHABLE</b>
+  <p>${escapeHtml((err && err.message) || 'unknown error')}</p>
+  <ul>
+    <li>Is llamafile running? e.g. <code>./your-model.llamafile</code></li>
+    <li>Endpoint correct? default is <code>http://localhost:8080/v1</code></li>
+    <li>Browser blocked it (CORS)? restart llamafile with CORS enabled (e.g. <code>--cors</code>)</li>
+  </ul></div>`;
+}
+
+async function testLink(silent = false) {
+  const btn = $('#testLink');
+  if (btn) btn.textContent = 'LINKING…';
+  const url = LOCAL.endpoint.replace(/\/+$/, '');
+  try {
+    const res = await fetch(url + '/models');
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const j = await res.json();
+    const id = (j && j.data && j.data[0] && j.data[0].id) || '';
+    if (id) { LOCAL.model = id; $('#modelName').value = id; }
+    LOCAL.linked = true;
+    setLinkStatus('CORE: LOCAL ✓ ' + (id || LOCAL.model), 'ok');
+    setCoreState('LOCAL');
+    renderModels();
+    if (!silent) toast('LOCAL CORE LINKED — ' + (id || LOCAL.model));
+    if (btn) btn.textContent = 'TEST LINK';
+    return true;
+  } catch (e) {
+    LOCAL.linked = false;
+    setLinkStatus(LOCAL.sim ? 'CORE: SIMULATED' : 'CORE: OFFLINE', LOCAL.sim ? '' : 'err');
+    setCoreState('SIM');
+    renderModels();
+    if (!silent) toast('LINK FAILED — IS LLAMAFILE RUNNING?');
+    if (btn) btn.textContent = 'TEST LINK';
+    return false;
+  }
+}
+
+async function streamLive() {
+  const url = LOCAL.endpoint.replace(/\/+$/, '') + '/chat/completions';
+  const payload = { model: LOCAL.model, messages: buildContext(), stream: true, temperature: 0.7 };
+
+  const msg = { role: 'bot', text: '', ts: now() };
+  state.sessions[state.current].msgs.push(msg);
+  const el = messageEl({ ...msg, text: '' });
+  const bubbleBody = el.querySelector('.msg-body');
+  bubbleBody.innerHTML = `<span class="tdots"><i></i><i></i><i></i></span>`;
+  chat.appendChild(el);
+  scrollChat();
+
+  const finish = () => {
+    state.streaming = false;
+    updateSendState();
+    state.tokens += Math.ceil(msg.text.length / 4);
+    $('#tokens').textContent = state.tokens.toLocaleString();
+  };
+
+  let delivered = false;
+  try {
+    /* 1) streaming (SSE) */
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    if (!res.body) throw new Error('NO STREAM');
+
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '', done = false;
+    while (!done) {
+      const r = await reader.read();
+      if (r.done) break;
+      buf += dec.decode(r.value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i);
+        buf = buf.slice(i + 1);
+        const t = line.trim();
+        if (!t || t.startsWith(':')) continue;
+        if (t.startsWith('data:')) {
+          const data = t.slice(5).trim();
+          if (data === '[DONE]') { done = true; break; }
+          try {
+            const j = JSON.parse(data);
+            const d = (j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content) || '';
+            if (d) {
+              delivered = true;
+              msg.text += d;
+              bubbleBody.innerHTML = renderMarkdown(msg.text);
+              scrollChat();
+            }
+          } catch (e) { /* partial chunk */ }
+        }
+      }
+    }
+    if (!delivered) throw new Error('EMPTY RESPONSE');
+    finish();
+  } catch (err) {
+    if (delivered) { finish(); return; }
+    /* 2) fallback: single non-streaming request, typed out locally */
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...payload, stream: false }),
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const j = await res.json();
+      const content = (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '';
+      if (!content) throw new Error('EMPTY RESPONSE');
+      let i = 0;
+      await new Promise(resolve => {
+        (function tick() {
+          i = Math.min(content.length, i + 3);
+          msg.text = content.slice(0, i);
+          bubbleBody.innerHTML = renderMarkdown(msg.text);
+          scrollChat();
+          if (i < content.length) setTimeout(tick, 12);
+          else resolve();
+        })();
+      });
+      finish();
+    } catch (err2) {
+      bubbleBody.innerHTML = coreErrorHtml(err2);
+      finish();
+      toast('LOCAL CORE ERROR — SEE MESSAGE');
+    }
+  }
+}
+
+/* ============================================================
    SESSIONS
    ============================================================ */
 function ensureSession() {
@@ -417,7 +582,7 @@ function renderModels() {
       <span class="mdot ${m.status === 'on' ? 'on' : m.status}"></span>
       <span class="m-info">
         <span class="m-name">${m.name}</span>
-        <span class="m-desc">${m.desc}</span>
+        <span class="m-desc">${m.local ? (LOCAL.linked ? 'Linked · ' + LOCAL.model : 'Click to link local core') : m.desc}</span>
       </span>
       <span class="m-ctx">${m.ctx}</span>`;
     b.onclick = () => selectModel(m);
@@ -425,12 +590,21 @@ function renderModels() {
   });
 }
 
-function selectModel(m) {
+async function selectModel(m) {
   if (state.streaming) { toast('CORE BUSY — HOLD TRANSMISSION'); return; }
   if (m.status === 'off') {
     toast(`${m.name} OFFLINE — REROUTED TO ${state.model.name}`);
     return;
   }
+  if (m.local && LOCAL.sim) {
+    toast('SIMULATION MODE ACTIVE — DISABLE SIM TO LINK LOCAL CORE');
+    return;
+  }
+  if (m.local && !LOCAL.linked) {
+    const ok = await testLink(true);
+    if (!ok) { toast('LINK FAILED — STAYING ON ' + state.model.name); return; }
+  }
+  userPickedModel = true;
   state.model = m;
   $('#modelBadge').innerHTML = `<i></i><span>${m.name}</span>`;
   renderModels();
@@ -650,6 +824,7 @@ function endBoot() {
   if (!state.booted) {
     state.booted = true;
     ensureSession();
+    autoDetectCore();
     streamWelcome(
       `**ULTRON OS online.** Neural link calibrated — running on **${state.model.name}** (${state.model.provider} lineage).
 
@@ -659,6 +834,49 @@ function endBoot() {
 
 Transmit a message below to begin. ◈`
     );
+  }
+}
+
+/* ---------------- local core wiring ---------------- */
+const epInput = $('#endpoint');
+const modelInput = $('#modelName');
+if (epInput) epInput.value = LOCAL.endpoint;
+if (modelInput) modelInput.value = LOCAL.model;
+if (epInput) epInput.addEventListener('change', () => {
+  LOCAL.endpoint = epInput.value.trim() || LOCAL.endpoint;
+  LOCAL.linked = false;
+  setLinkStatus('CORE: OFFLINE', 'err');
+  setCoreState('SIM');
+  toast('ENDPOINT UPDATED — TEST LINK TO APPLY');
+});
+if (modelInput) modelInput.addEventListener('change', () => {
+  LOCAL.model = modelInput.value.trim() || LOCAL.model;
+});
+const testBtn = $('#testLink');
+if (testBtn) testBtn.addEventListener('click', () => testLink(false));
+const simBox = $('#simMode');
+if (simBox) simBox.addEventListener('change', () => {
+  LOCAL.sim = simBox.checked;
+  if (LOCAL.sim) {
+    setLinkStatus('CORE: SIMULATED', '');
+    setCoreState('SIM');
+    toast('SIMULATION MODE ON');
+  } else {
+    toast('SIMULATION OFF — TEST LOCAL LINK');
+    testLink(false);
+  }
+});
+
+/* auto-detect llamafile once boot completes — if found, make it the active core */
+async function autoDetectCore() {
+  const ok = await testLink(true);
+  if (ok && !userPickedModel && state.current) {
+    const lf = MODELS.find(m => m.local);
+    state.model = lf;
+    $('#modelBadge').innerHTML = `<i></i><span>${lf.name}</span>`;
+    renderModels();
+    appendMsg({ role: 'system', text: `LOCAL CORE DETECTED → ${lf.name} · ${LOCAL.model}`, ts: now() });
+    toast('LLAMAFILE CORE LINKED — CHAT IS NOW LIVE');
   }
 }
 

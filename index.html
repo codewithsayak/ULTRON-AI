@@ -48,6 +48,19 @@
       <div class="models" id="models"></div>
     </div>
 
+    <div class="side-section">
+      <div class="side-label">LOCAL CORE LINK</div>
+      <div class="link-panel">
+        <input id="endpoint" type="text" value="http://localhost:8080/v1" spellcheck="false" title="llamafile OpenAI-compatible endpoint">
+        <input id="modelName" type="text" value="LLaMA_CPP" spellcheck="false" title="Model id reported by /v1/models">
+        <div class="link-row">
+          <button class="link-btn" id="testLink">TEST LINK</button>
+          <label class="sim-toggle"><input type="checkbox" id="simMode"><span>SIMULATION</span></label>
+        </div>
+        <div class="link-status" id="linkStatus">CORE: SIMULATED</div>
+      </div>
+    </div>
+
     <div class="side-footer">
       <div class="meter-row"><span>CORE STORAGE</span><span id="storagePct">68%</span></div>
       <div class="meter"><div class="meter-fill" style="width:68%"></div></div>
@@ -105,6 +118,7 @@
       <span class="stat"><i class="dot ok"></i>LINK STABLE</span>
       <span class="stat">LATENCY <b id="latency">42ms</b></span>
       <span class="stat">TOKENS <b id="tokens">0</b></span>
+      <span class="stat">CORE <b id="coreState">SIM</b></span>
       <span class="stat">ENGINE <b>v9.2.1</b></span>
       <span class="stat right">ULTRON OS © 2026</span>
     </footer>
