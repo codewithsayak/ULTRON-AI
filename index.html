@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ULTRON // Neural Console</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- ambient background layers -->
+<canvas id="bg-canvas"></canvas>
+<div class="grid-overlay"></div>
+<div class="beam"></div>
+<div class="scanlines"></div>
+<div class="vignette"></div>
+
+<!-- boot sequence overlay -->
+<div id="boot" class="boot">
+  <div class="boot-inner">
+    <div class="boot-logo">ULTRON<span>OS</span></div>
+    <div class="boot-log" id="boot-log"></div>
+    <div class="boot-bar"><div class="boot-bar-fill" id="boot-fill"></div></div>
+    <div class="boot-hint">CLICK ANYWHERE TO SKIP</div>
+  </div>
+</div>
+
+<div class="app" id="app">
+
+  <!-- ============ SIDEBAR ============ -->
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="brand-mark">◈</div>
+      <div class="brand-text">ULTRON<span>AI</span></div>
+      <button class="collapse-btn" id="collapseBtn" title="Collapse panel">⟨</button>
+    </div>
+
+    <button class="new-session" id="newSession">＋ NEW SESSION</button>
+
+    <div class="side-section">
+      <div class="side-label">SESSIONS</div>
+      <div class="sessions" id="sessions"></div>
+    </div>
+
+    <div class="side-section grow">
+      <div class="side-label">NEURAL MODEL REGISTRY</div>
+      <div class="models" id="models"></div>
+    </div>
+
+    <div class="side-footer">
+      <div class="meter-row"><span>CORE STORAGE</span><span id="storagePct">68%</span></div>
+      <div class="meter"><div class="meter-fill" style="width:68%"></div></div>
+      <div class="user-card">
+        <div class="avatar user-avatar">SK</div>
+        <div class="user-meta"><b>Sayak</b><span>ADMIN // LVL 5</span></div>
+        <div class="user-status" title="Online"></div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ============ MAIN ============ -->
+  <main class="main">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="crumb">HOME <span>//</span> CONSOLE <span>//</span> <em id="crumbSession">boot-sequence</em></div>
+        <div class="topbar-title">Neural Command Interface <span class="blink">_</span></div>
+      </div>
+      <div class="topbar-right">
+        <div class="model-badge" id="modelBadge"><i></i><span>ULTRON-X1</span></div>
+        <div class="clock" id="clock">00:00:00</div>
+        <div class="top-actions">
+          <button class="icon-btn" id="clearChat" title="Purge current session">⌫</button>
+          <button class="icon-btn" id="toggleSidebar" title="Toggle sidebar">☰</button>
+        </div>
+      </div>
+    </header>
+
+    <section class="chat" id="chat" aria-live="polite"></section>
+
+    <div class="suggestions" id="suggestions">
+      <button data-q="Run a full system diagnostic on the neural core">◈ System diagnostic</button>
+      <button data-q="Write a Python quicksort function with comments">⌘ Quicksort script</button>
+      <button data-q="Explain how neural networks learn, in simple terms">◉ Neural networks 101</button>
+      <button data-q="Generate a deployment checklist for a web app">▤ Deploy checklist</button>
+    </div>
+
+    <form class="composer" id="composer">
+      <div class="composer-box">
+        <textarea id="input" rows="1" placeholder="Transmit a message to the neural core…" autocomplete="off" spellcheck="false"></textarea>
+        <div class="composer-bar">
+          <div class="composer-tools">
+            <button type="button" class="tool" id="attachBtn" title="Attach file">⧉</button>
+            <button type="button" class="tool" id="voiceBtn" title="Voice input">◉</button>
+          </div>
+          <button type="submit" class="send" id="sendBtn" title="Transmit (Enter)">
+            <svg viewBox="0 0 24 24" width="17" height="17"><path fill="currentColor" d="M3 20v-6l8-2-8-2V4l19 8-19 8z"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="composer-hint">ENTER to transmit <i>·</i> SHIFT+ENTER for new line</div>
+    </form>
+
+    <footer class="statusbar">
+      <span class="stat"><i class="dot ok"></i>LINK STABLE</span>
+      <span class="stat">LATENCY <b id="latency">42ms</b></span>
+      <span class="stat">TOKENS <b id="tokens">0</b></span>
+      <span class="stat">ENGINE <b>v9.2.1</b></span>
+      <span class="stat right">ULTRON OS © 2026</span>
+    </footer>
+  </main>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="script.js"></script>
+</body>
+</html>
