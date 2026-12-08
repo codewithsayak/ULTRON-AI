@@ -2,29 +2,27 @@
 
 **A super-futuristic premium frontend for your local AI.**
 
-ULTRON is an offline-first command console for models running on your own hardware. It speaks
-natively to **Ollama**, to any **OpenAI-compatible** server (LM Studio, llama.cpp, vLLM,
-oobabooga), and ships with a built-in **simulator** so the interface is fully alive before you
-connect anything.
+A single-page command console for models running on your own hardware. **Three files, zero
+dependencies, zero build step** — open `index.html` and it runs.
 
-No cloud. No telemetry. No third-party scripts or remotely-fetched fonts.
+No cloud. No telemetry. No third-party scripts. Fonts are bundled locally.
 
 ---
 
-## Quick start
+## Run it
 
 ```bash
-npm install
-npm run dev      # → http://localhost:5173
+# Option 1 — just open the file
+open index.html          # macOS   (xdg-open / start on Linux/Windows)
+
+# Option 2 — serve it (recommended: needed for fetch to a local model on some browsers)
+python3 -m http.server 8080
+# → http://localhost:8080
 ```
 
-```bash
-npm run build    # typecheck + production bundle in dist/
-npm run preview  # serve the production build
-```
-
-Out of the box the console runs in **simulator mode** — a local, in-browser engine that streams
-believable replies so every pixel of the UI can be exercised without a backend.
+There is nothing to install and nothing to compile. The app boots in **simulator mode** — a
+local, in-browser engine that streams believable replies, so every part of the UI works before
+you connect a model.
 
 ## Connect your local model
 
@@ -33,38 +31,41 @@ Open **Settings → Neural Link** and pick a target:
 | Target | Base URL | Protocol |
 | --- | --- | --- |
 | Ollama | `http://127.0.0.1:11434` | native `/api/chat` NDJSON stream |
-| Ollama (via dev proxy) | `/ollama` | same, CORS-free |
 | LM Studio | `http://127.0.0.1:1234/v1` | OpenAI-compatible SSE |
 | llama.cpp server | `http://127.0.0.1:8080/v1` | OpenAI-compatible SSE |
 | Built-in simulator | — | in-browser |
 
-Hit **Test connection** to handshake, list the models the server exposes, and bind one with a
-click.
+Hit **Test connection** to handshake and list the models the server exposes, then click one to
+bind it.
 
 ### If the browser blocks the request (CORS)
 
-Browsers refuse cross-origin calls unless the model server opts in. Either allow this origin:
+Browsers refuse cross-origin calls unless the model server opts in:
 
 ```bash
 OLLAMA_ORIGINS="*" ollama serve
 ```
 
-...or use the built-in dev proxy — set the base URL to `/ollama`. `vite.config.ts` forwards it to
-`127.0.0.1:11434`, which keeps requests same-origin and sidesteps CORS entirely.
+Alternatively serve this page behind a reverse proxy on the same origin and point the base URL
+at the proxied path — that sidesteps CORS entirely.
+
+> **Note:** opening `index.html` directly via `file://` works for the simulator, but browsers
+> treat `file://` as an opaque origin, so calls to a local model server will usually be blocked.
+> Use `python3 -m http.server` for real inference.
 
 ## What's inside
 
-- **Console** — streaming chat with a live orbital core, markdown + code rendering, copy and
-  regenerate, per-turn token/latency accounting and a real abort path.
-- **Telemetry** — throughput sparklines, first-token (TTFT) drift, success rate, and a full
-  inference log with JSON export.
-- **Memory Vault** — every thread persisted locally, searchable across message bodies, pinnable,
-  exportable to Markdown or JSON.
+- **Console** — streaming chat with a layered SVG orbital core, markdown + code rendering, copy
+  and regenerate, per-turn token and latency accounting, and a real abort path.
+- **Telemetry** — throughput sparklines, first-token drift, success rate, and a full inference
+  log with JSON export.
+- **Memory Vault** — every thread persisted in `localStorage`, searchable across message bodies,
+  pinnable, exportable to Markdown or JSON.
 - **Persona Forge** — five built-in behavioural profiles plus custom personas with their own
   system prompts and accents.
 - **Neural Link** — provider configuration, live handshake, model discovery, CORS guidance.
 - **Appearance** — accent, density, ambient particles, scanlines, typewriter caret, UI cues.
-- **Command palette** (`⌘K` / `Ctrl K`) — jump to views, threads and personas from the keyboard.
+- **Command palette** (`Ctrl/⌘ K`) — jump to views, threads and personas from the keyboard.
 
 ## Keyboard
 
@@ -76,30 +77,34 @@ OLLAMA_ORIGINS="*" ollama serve
 | `Esc` | Interrupt generation / close overlay |
 | `/` | Focus composer |
 
-## Architecture
+## Files
 
 ```
-src/
-├─ lib/
-│  ├─ ai/providers.ts   # Ollama NDJSON, OpenAI SSE, simulator, health probes
-│  ├─ store.ts          # Zustand + persistence, streaming orchestration
-│  ├─ markdown.tsx      # dependency-free renderer (code, tables, lists…)
-│  ├─ personas.ts       # built-in behavioural profiles
-│  └─ types.ts          # shared domain types
-├─ components/
-│  ├─ Ambience.tsx      # canvas constellation field, aurora, scanlines
-│  ├─ CoreOrb.tsx       # layered SVG orbital reactor
-│  ├─ Sidebar / TopBar / IntelRail
-│  ├─ chat/             # transcript, message, composer, welcome
-│  └─ views/            # console, telemetry, memory, personas, settings
-└─ styles/index.css     # design tokens, HUD utilities, keyframes
+index.html        markup + inline icon sprite (no icon library)
+css/styles.css    design tokens, layout, components, motion
+js/app.js         state, inference adapters, markdown, all five views
+assets/fonts/     self-hosted woff2 (Space Grotesk, Inter, JetBrains Mono) + OFL licences
+favicon.svg
 ```
 
-State lives in one persisted Zustand store. Streaming is orchestrated through an `AbortController`
-so generation can be interrupted mid-token; telemetry is captured from real wall-clock timings,
-not simulated numbers.
+`js/app.js` is a single classic script — not an ES module — so the app also boots from `file://`
+without a server. It is organised in numbered sections: helpers → personas → state/persistence →
+markdown → provider adapters → toasts/cues → conversation engine → views → chrome → event wiring.
 
-Built with React 19, Vite 6, Tailwind CSS 4 and TypeScript in strict mode.
+## Architecture notes
+
+- **Streaming** is real: Ollama NDJSON and OpenAI SSE are parsed incrementally, and generation is
+  cancelled through an `AbortController`, so **Stop** halts mid-token.
+- **Telemetry** is captured from wall-clock timings on each run — TTFT, total latency, tokens/s —
+  never randomised.
+- **Markdown** is rendered by a dependency-free parser (fenced code, tables, quotes, nested
+  lists, inline formatting) with HTML escaped on the way in.
+- **Persistence** debounces to `localStorage`; threads, personas, settings and run history all
+  survive a reload.
+- **Rendering** is string-template based with one delegated click listener. Focus and scroll are
+  preserved explicitly across re-renders so typing is never interrupted.
+
+Built with vanilla HTML, CSS and JavaScript. No React, no bundler, no package manager.
 
 ## License
 

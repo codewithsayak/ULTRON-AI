@@ -1,10 +1,20 @@
-node_modules
-dist
-dist-ssr
-*.local
+# Runtime + OS noise
 .DS_Store
+Thumbs.db
+*.log
+
+# Editor / tooling
+.vscode/
+.idea/
+*.swp
+
+# Local env
 .env
 .env.*
 !.env.example
-*.log
-.vite
+
+# Dependencies & build output (this project has none — kept for safety)
+node_modules/
+dist/
+dist-ssr/
+.vite/
